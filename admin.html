@@ -108,8 +108,8 @@
     let orders = storage.get('admin_orders');
     if(!orders.length){
       orders = [
-        {id:101,items:[{title:"Deep JS",qty:1}],total:299,status:"pending",customer:"Ravi"},
-        {id:102,items:[{title:"CSS Secrets",qty:3}],total:298,status:"shipped",customer:"Anita"},
+        {id:100,items:[{title:"Deep JS",qty:1}],total:299,status:"pending",customer:"Ravi"},
+        {id:101,items:[{title:"CSS Secrets",qty:3}],total:298,status:"shipped",customer:"Anita"},
       ];
       storage.set('admin_orders',orders);
     }
