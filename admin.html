@@ -1,0 +1,252 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Bookstore Admin Panel</title>
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <style>
+    /* Basic layout */
+    body{font-family:Inter,Arial,sans-serif;background:#f4f6f8;margin:0;padding:20px}
+    header{display:flex;align-items:center;justify-content:space-between;margin-bottom:20px}
+    h1{font-size:20px;margin:0;color:#222}
+    .wrap{max-width:1000px;margin:0 auto}
+    .grid{display:grid;grid-template-columns:1fr 360px;gap:20px}
+    .card{background:#fff;border-radius:8px;padding:16px;box-shadow:0 1px 3px rgba(0,0,0,.06)}
+    /* Book table */
+    table{width:100%;border-collapse:collapse;font-size:14px}
+    th,td{padding:8px;border-bottom:1px solid #e6e9ee;text-align:left}
+    th{background:#fafbfc;font-weight:600}
+    .controls{display:flex;gap:8px;flex-wrap:wrap}
+    button{border:0;padding:8px 10px;border-radius:6px;cursor:pointer}
+    .btn-primary{background:#2563eb;color:#fff}
+    .btn-danger{background:#ef4444;color:#fff}
+    .btn-muted{background:#e6eef8;color:#124a7f}
+    .form-row{display:flex;gap:8px;margin-bottom:8px}
+    input[type="text"],select{flex:1;padding:8px;border:1px solid #d6dbe6;border-radius:6px}
+    img.thumb{width:40px;height:56px;object-fit:cover;border-radius:4px}
+    .small{font-size:12px;color:#666}
+    /* Orders */
+    .order-item{display:flex;justify-content:space-between;align-items:center;padding:8px 0}
+    .status{padding:6px 8px;border-radius:6px;font-weight:600}
+    .status.pending{background:#fff7ed;color:#92400e}
+    .status.shipped{background:#ecfeff;color:#035d63}
+    .status.cancelled{background:#fff1f2;color:#6b0216}
+    /* responsive */
+    @media(max-width:900px){.grid{grid-template-columns:1fr}}
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <header>
+      <h1>Admin Panel — Book & Order Management</h1>
+      <div class="small">Logged in as <strong>admin</strong></div>
+    </header>
+
+    <div class="grid">
+      <section class="card" id="books-card">
+        <h2>Books</h2>
+        <div class="form-row">
+          <input id="book-title" type="text" placeholder="Title">
+          <input id="book-author" type="text" placeholder="Author">
+        </div>
+        <div class="form-row">
+          <input id="book-price" type="text" placeholder="Price">
+          <input id="book-category" type="text" placeholder="Category">
+        </div>
+        <div class="form-row">
+          <input id="book-image" type="text" placeholder="Image URL (optional)">
+          <button id="add-book" class="btn-primary">Add Book</button>
+          <button id="clear-books" class="btn-muted">Clear All</button>
+        </div>
+
+        <div style="margin-top:12px">
+          <input id="search-books" type="text" placeholder="Search books by title or author" >
+        </div>
+
+        <div id="books-list" style="margin-top:12px;max-height:420px;overflow:auto"></div>
+      </section>
+
+      <aside class="card" id="orders-card">
+        <h2>Orders</h2>
+        <div class="form-row">
+          <select id="filter-status">
+            <option value="">All statuses</option>
+            <option value="pending">Pending</option>
+            <option value="shipped">Shipped</option>
+            <option value="cancelled">Cancelled</option>
+          </select>
+          <button id="refresh-orders" class="btn-primary">Refresh</button>
+        </div>
+        <div id="orders-list" style="margin-top:12px;max-height:540px;overflow:auto"></div>
+      </aside>
+    </div>
+
+    <section style="margin-top:18px" class="card">
+      <h2>Activity Log</h2>
+      <div id="log-area" style="max-height:120px;overflow:auto;font-size:13px" ></div>
+    </section>
+  </div>
+
+  <script>
+    // Data helpers using localStorage
+    const storage = {
+      get(key){try{return JSON.parse(localStorage.getItem(key))||[];}catch(e){return []}},
+      set(key,val){localStorage.setItem(key,JSON.stringify(val))}
+    };
+
+    // Sample seed data only if empty
+    let books = storage.get('admin_books');
+    if(!books.length){
+      books = [
+        {id:1,title:"Deep JS",author:"A. Dev",price:"299",category:"Programming",image:""},
+        {id:2,title:"CSS Secrets",author:"L. Lea",price:"199",category:"Design",image:""},
+        {id:3,title:"Node Patterns",author:"M. Node",price:"249",category:"Programming",image:""}
+      ];
+      storage.set('admin_books',books);
+    }
+
+    let orders = storage.get('admin_orders');
+    if(!orders.length){
+      orders = [
+        {id:101,items:[{title:"Deep JS",qty:1}],total:299,status:"pending",customer:"Ravi"},
+        {id:102,items:[{title:"CSS Secrets",qty:2}],total:398,status:"shipped",customer:"Anita"},
+      ];
+      storage.set('admin_orders',orders);
+    }
+
+    // DOM refs
+    const booksList = document.getElementById('books-list');
+    const ordersList = document.getElementById('orders-list');
+    const logArea = document.getElementById('log-area');
+
+    // Utilities
+    function log(msg){
+      const t = new Date().toLocaleString();
+      logArea.innerHTML = <div>[${t}] ${msg}</div> + logArea.innerHTML;
+    }
+
+    function renderBooks(filter=""){
+      const q = (filter || document.getElementById('search-books').value || "").toLowerCase();
+      const rows = books.filter(b=> (b.title+b.author+b.category).toLowerCase().includes(q))
+        .map(b=>{
+          return `<div style="display:flex;align-items:center;gap:10px;padding:8px 0;border-bottom:1px solid #f0f2f5">
+            <img class="thumb" src="${b.image||'https://via.placeholder.com/40x56?text=Book'}" alt="">
+            <div style="flex:1">
+              <div style="display:flex;justify-content:space-between;align-items:center">
+                <div>
+                  <strong>${escapeHtml(b.title)}</strong> <div class="small">${escapeHtml(b.author)} — ${escapeHtml(b.category)}</div>
+                </div>
+                <div class="small">₹ ${escapeHtml(b.price)}</div>
+              </div>
+            </div>
+            <div class="controls">
+              <button class="btn-muted" data-action="edit" data-id="${b.id}">Edit</button>
+              <button class="btn-danger" data-action="delete" data-id="${b.id}">Delete</button>
+            </div>
+          </div>`;
+        }).join('');
+      booksList.innerHTML = rows || '<div class="small">No books found.</div>';
+      attachBookButtons();
+    }
+
+    function renderOrders(){
+      const statusFilter = document.getElementById('filter-status').value;
+      const rows = orders.filter(o=> !statusFilter || o.status===statusFilter)
+        .map(o=>{
+          return `<div class="order-item">
+            <div>
+              <div><strong>Order #${o.id}</strong> — <span class="small">${escapeHtml(o.customer)}</span></div>
+              <div class="small">${o.items.map(i=>escapeHtml(i.title)+" x"+i.qty).join(', ')}</div>
+            </div>
+            <div style="display:flex;gap:8px;align-items:center">
+              <div class="status ${o.status}">${o.status}</div>
+              <select data-id="${o.id}" class="order-status">
+                <option value="pending" ${o.status==='pending'?'selected':''}>Pending</option>
+                <option value="shipped" ${o.status==='shipped'?'selected':''}>Shipped</option>
+                <option value="cancelled" ${o.status==='cancelled'?'selected':''}>Cancelled</option>
+              </select>
+            </div>
+          </div>`;
+        }).join('');
+      ordersList.innerHTML = rows || '<div class="small">No orders yet.</div>';
+      attachOrderControls();
+    }
+
+    // Attach listeners
+    document.getElementById('add-book').addEventListener('click',()=>{
+      const title=document.getElementById('book-title').value.trim();
+      const author=document.getElementById('book-author').value.trim();
+      const price=document.getElementById('book-price').value.trim();
+      const category=document.getElementById('book-category').value.trim();
+      const image=document.getElementById('book-image').value.trim();
+      if(!title||!author){alert('Title and author required');return;}
+      const id = books.length?Math.max(...books.map(b=>b.id))+1:1;
+      books.push({id,title,author,price:price||'0',category:category||'General',image});
+      storage.set('admin_books',books);
+      document.getElementById('book-title').value='';
+      document.getElementById('book-author').value='';
+      document.getElementById('book-price').value='';
+      document.getElementById('book-category').value='';
+      document.getElementById('book-image').value='';
+      renderBooks();
+      log(Added book "${title}" by ${author});
+    });
+
+    document.getElementById('clear-books').addEventListener('click',()=>{
+      if(confirm('Clear ALL books?')){books=[];storage.set('admin_books',books);renderBooks();log('Cleared all books');}
+    });
+
+    document.getElementById('search-books').addEventListener('input',()=>renderBooks());
+
+    document.getElementById('refresh-orders').addEventListener('click',()=>{orders = storage.get('admin_orders');renderOrders();log('Refreshed orders')});
+    document.getElementById('filter-status').addEventListener('change',renderOrders);
+
+    function attachBookButtons(){
+      booksList.querySelectorAll('button[data-action]').forEach(btn=>{
+        btn.onclick = ()=> {
+          const id = Number(btn.dataset.id);
+          const action = btn.dataset.action;
+          if(action==='delete'){ if(confirm('Delete this book?')){ books=books.filter(b=>b.id!==id); storage.set('admin_books',books); renderBooks(); log('Deleted book id '+id);} }
+          if(action==='edit'){ editBookForm(id); }
+        };
+      });
+    }
+
+    function editBookForm(id){
+      const b = books.find(x=>x.id===id);
+      if(!b){alert('Book not found');return;}
+      const title = prompt('Title',b.title);
+      if(title===null) return;
+      const author = prompt('Author',b.author);
+      if(author===null) return;
+      const price = prompt('Price',b.price);
+      if(price===null) return;
+      const category = prompt('Category',b.category);
+      if(category===null) return;
+      b.title=title; b.author=author; b.price=price; b.category=category;
+      storage.set('admin_books',books); renderBooks(); log('Edited book id '+id);
+    }
+
+    function attachOrderControls(){
+      ordersList.querySelectorAll('.order-status').forEach(sel=>{
+        sel.onchange = ()=>{
+          const id = Number(sel.dataset.id);
+          const o = orders.find(x=>x.id===id);
+          if(!o) return;
+          o.status = sel.value;
+          storage.set('admin_orders',orders);
+          renderOrders();
+          log('Order '+id+' status changed to '+sel.value);
+        };
+      });
+    }
+
+    // Helpers
+    function escapeHtml(s){return String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');}
+
+    // Initial render
+    renderBooks();
+    renderOrders();
+  </script>
+</body>
+</html>
